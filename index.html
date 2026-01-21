@@ -1,0 +1,444 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Menu Digital - Pedidos por WhatsApp</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.3.2/papaparse.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;600;700;900&display=swap');
+        
+        body {
+            font-family: 'Poppins', sans-serif;
+            background-color: #f8fafc;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        .step-hidden { display: none; }
+        
+        .category-pill.active {
+            background-color: #ef4444;
+            color: white;
+            border-color: #ef4444;
+            box-shadow: 0 10px 15px -3px rgba(239, 68, 68, 0.4);
+        }
+
+        .cart-badge {
+            position: absolute;
+            top: -5px;
+            right: -5px;
+            background: #ef4444;
+            color: white;
+            border-radius: 50%;
+            padding: 2px 6px;
+            font-size: 0.7rem;
+            font-weight: bold;
+            border: 2px solid white;
+        }
+
+        .icon-3d {
+            filter: drop-shadow(0 10px 8px rgba(0,0,0,0.15));
+            transition: transform 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            display: inline-block;
+        }
+        
+        .card-menu:hover .icon-3d {
+            transform: scale(1.15) rotate(5deg);
+        }
+
+        .ingredient-btn {
+            transition: all 0.2s ease;
+            cursor: pointer;
+            user-select: none;
+            border: 2px solid #f3f4f6;
+        }
+
+        .ingredient-btn.removed {
+            background-color: #fee2e2;
+            color: #ef4444;
+            border-color: #fecaca;
+            text-decoration: line-through;
+            opacity: 0.8;
+        }
+
+        .loader {
+            border: 3px solid #f3f3f3;
+            border-top: 3px solid #ef4444;
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+        }
+
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+
+        @keyframes slideUp {
+            from { transform: translateY(100%); opacity: 0; }
+            to { transform: translateY(0); opacity: 1; }
+        }
+        .animate-slide-up { animation: slideUp 0.4s ease-out forwards; }
+
+        .scrollbar-hide::-webkit-scrollbar { display: none; }
+    </style>
+</head>
+<body class="text-gray-900">
+
+    <!-- PANTALLA DE CARGA -->
+    <div id="loading-overlay" class="fixed inset-0 bg-white z-[100] flex flex-col items-center justify-center p-6 text-center">
+        <div class="loader mb-4"></div>
+        <h2 class="text-xl font-black text-gray-800 tracking-tight italic" id="loading-brand">INICIANDO...</h2>
+        <div id="debug-error" class="mt-8 hidden p-6 bg-red-50 border border-red-100 rounded-[2rem] text-red-600 text-sm max-w-xs">
+            <i class="fas fa-exclamation-triangle text-2xl mb-3"></i>
+            <p class="font-bold mb-2">Error de conexión</p>
+            <p>Verifica que la hoja esté publicada correctamente como CSV en Google Sheets.</p>
+        </div>
+    </div>
+
+    <!-- PASO 1: REGISTRO DE DATOS -->
+    <div id="step-registration" class="min-h-screen flex items-center justify-center p-4 step-hidden">
+        <div class="max-w-md w-full bg-white rounded-[3rem] shadow-2xl p-8 border border-gray-100">
+            <div class="text-center mb-8">
+                <div class="text-7xl mb-4 icon-3d">🚲</div>
+                <h2 class="text-3xl font-black text-gray-800 tracking-tight">¡Bienvenido!</h2>
+                <p class="text-gray-500 mt-2 font-medium">Dinos a dónde llevamos tu pedido</p>
+            </div>
+            <form id="reg-form" class="space-y-4">
+                <div class="relative">
+                    <i class="fas fa-user absolute left-5 top-1/2 -translate-y-1/2 text-gray-300"></i>
+                    <input type="text" id="reg-name" required class="w-full p-5 pl-12 bg-gray-50 border border-gray-100 rounded-2xl focus:ring-2 focus:ring-red-500 outline-none transition-all" placeholder="Tu nombre">
+                </div>
+                <div class="relative">
+                    <i class="fas fa-home absolute left-5 top-1/2 -translate-y-1/2 text-gray-300"></i>
+                    <input type="text" id="reg-address" required class="w-full p-5 pl-12 bg-gray-50 border border-gray-100 rounded-2xl focus:ring-2 focus:ring-red-500 outline-none transition-all" placeholder="Dirección exacta">
+                </div>
+                <div class="relative">
+                    <i class="fas fa-map-marker-alt absolute left-5 top-1/2 -translate-y-1/2 text-gray-300"></i>
+                    <input type="text" id="reg-ref" required class="w-full p-5 pl-12 bg-gray-50 border border-gray-100 rounded-2xl focus:ring-2 focus:ring-red-500 outline-none transition-all" placeholder="Punto de referencia">
+                </div>
+                <button type="submit" class="w-full bg-red-600 hover:bg-red-700 text-white font-black py-5 rounded-2xl shadow-xl shadow-red-200 transition-all active:scale-95 text-lg">
+                    Ver Menú y Ordenar
+                </button>
+            </form>
+        </div>
+    </div>
+
+    <!-- PASO 2: MENÚ PRINCIPAL -->
+    <div id="step-menu" class="step-hidden">
+        <header class="bg-white/80 backdrop-blur-md sticky top-0 z-40 border-b border-gray-100">
+            <div class="max-w-4xl mx-auto px-6 h-20 flex items-center justify-between">
+                <h1 id="brand-name" class="text-xl font-black text-red-600 tracking-tighter italic uppercase truncate pr-4">FAST FOOD</h1>
+                <div class="flex items-center gap-3">
+                    <button onclick="editUser()" class="w-10 h-10 flex items-center justify-center text-gray-400 bg-gray-50 rounded-xl"><i class="fas fa-user-edit"></i></button>
+                    <button onclick="toggleCart()" class="relative bg-gray-900 text-white w-12 h-12 flex items-center justify-center rounded-2xl shadow-lg">
+                        <i class="fas fa-shopping-basket"></i>
+                        <span id="cart-count" class="cart-badge">0</span>
+                    </button>
+                </div>
+            </div>
+        </header>
+
+        <nav class="bg-white sticky top-20 z-30 overflow-x-auto whitespace-nowrap py-5 px-6 scrollbar-hide border-b border-gray-50">
+            <div class="max-w-4xl mx-auto flex gap-3" id="category-list"></div>
+        </nav>
+
+        <main class="max-w-4xl mx-auto p-6 min-h-screen">
+            <div id="menu-grid" class="grid grid-cols-1 md:grid-cols-2 gap-6 pb-40"></div>
+        </main>
+
+        <!-- BARRA TOTAL INFERIOR -->
+        <div id="floating-bar" class="fixed bottom-6 left-6 right-6 max-w-lg mx-auto bg-gray-900 text-white p-4 rounded-[2.5rem] shadow-2xl flex items-center justify-between hidden z-40 animate-slide-up border border-white/10">
+            <div class="pl-4">
+                <p class="text-[10px] text-gray-400 font-black uppercase tracking-widest">Total</p>
+                <p id="floating-total" class="font-black text-2xl tracking-tighter">$0.00</p>
+            </div>
+            <button onclick="toggleCart()" class="bg-red-600 text-white px-8 py-4 rounded-[1.8rem] font-black text-sm uppercase tracking-wider shadow-lg active:scale-95 transition-all">
+                Ver Pedido
+            </button>
+        </div>
+    </div>
+
+    <!-- MODAL DEL CARRITO -->
+    <div id="cart-modal" class="fixed inset-0 z-50 hidden flex justify-end">
+        <div class="absolute inset-0 bg-black/60 backdrop-blur-sm" onclick="toggleCart()"></div>
+        <div class="relative w-full max-w-md bg-white shadow-2xl flex flex-col h-full overflow-hidden md:rounded-l-[3.5rem]">
+            <div class="p-8 border-b flex justify-between items-center bg-gray-50/50">
+                <div>
+                    <h2 class="text-2xl font-black text-gray-900 tracking-tight">Mi Pedido</h2>
+                    <p class="text-xs text-gray-400 font-bold uppercase mt-1">Toca ingredientes para quitarlos</p>
+                </div>
+                <button onclick="toggleCart()" class="w-12 h-12 flex items-center justify-center text-gray-400 bg-white border border-gray-100 rounded-2xl shadow-sm">
+                    <i class="fas fa-times"></i>
+                </button>
+            </div>
+
+            <div id="cart-items" class="flex-1 overflow-y-auto p-6 space-y-6"></div>
+
+            <div id="cart-footer" class="p-8 border-t bg-white hidden">
+                <div class="flex justify-between items-center mb-6">
+                    <span class="text-gray-400 font-black uppercase text-xs">Total del Pedido</span>
+                    <span id="cart-total-final" class="text-4xl font-black text-red-600 tracking-tighter">$0.00</span>
+                </div>
+                <button id="btn-send-whatsapp" onclick="sendWhatsApp()" class="w-full bg-green-500 hover:bg-green-600 text-white py-6 rounded-[2rem] font-black text-xl flex items-center justify-center gap-3 shadow-xl shadow-green-100 active:scale-95 transition-all">
+                    <i class="fab fa-whatsapp text-2xl"></i> Enviar a WhatsApp
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- 1. CONFIGURACIÓN (REEMPLAZA TU ID AQUÍ) ---
+        const SHEET_ID = "15toWDdedsuADL32iT9s_7I7vFNPWvnpE6gg__icUreM";
+        const CSV_URL = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/export?format=csv&gid=0`;
+
+        let APP_CONFIG = {
+            businessName: "FAST FOOD",
+            whatsappNumber: "584125622481"
+        };
+
+        const categoryIcons = {
+            "perros": "🌭",
+            "hamburguesas": "🍔",
+            "bebidas": "🥤",
+            "pizzas": "🍕",
+            "postres": "🍩",
+            "default": "🍽️"
+        };
+
+        let menuData = [];
+        let cart = [];
+        let userData = JSON.parse(localStorage.getItem('fastfood_user')) || null;
+
+        window.onload = () => init();
+
+        function init() {
+            Papa.parse(CSV_URL, {
+                download: true,
+                header: false,
+                skipEmptyLines: true,
+                complete: function(results) {
+                    const rows = results.data;
+                    if (!rows || rows.length < 2) { showError(); return; }
+
+                    // FILA 1: Configuración (Nombre en A1, Telf en B1)
+                    const configRow = rows[0];
+                    if(configRow[0]) APP_CONFIG.businessName = configRow[0].trim();
+                    if(configRow[1]) APP_CONFIG.whatsappNumber = configRow[1].toString().replace(/\D/g, '');
+
+                    // FILA 2: Encabezados (Nombre, Precio, Categoria, Descripcion)
+                    const headers = rows[1].map(h => h.toLowerCase().trim());
+
+                    // FILA 3+: Productos
+                    const productRows = rows.slice(2);
+                    menuData = productRows.map(row => {
+                        let item = {};
+                        headers.forEach((header, index) => {
+                            item[header] = row[index];
+                        });
+                        return item;
+                    }).filter(item => item.nombre && item.precio);
+
+                    updateAppUI();
+                },
+                error: () => showError()
+            });
+        }
+
+        function updateAppUI() {
+            document.getElementById('brand-name').innerText = APP_CONFIG.businessName;
+            document.getElementById('loading-brand').innerText = APP_CONFIG.businessName;
+            document.getElementById('loading-overlay').classList.add('hidden');
+            
+            if(userData) {
+                showMenu();
+            } else {
+                document.getElementById('step-registration').classList.remove('step-hidden');
+            }
+            generateCategories();
+        }
+
+        function showError() {
+            document.querySelector('.loader').classList.add('hidden');
+            document.getElementById('debug-error').classList.remove('hidden');
+        }
+
+        function generateCategories() {
+            const categories = ['all', ...new Set(menuData.map(item => item.categoria))];
+            const list = document.getElementById('category-list');
+            list.innerHTML = '';
+            categories.forEach(cat => {
+                if(!cat) return;
+                const name = cat === 'all' ? '🍽️ Todo' : cat;
+                list.innerHTML += `<button onclick="filterCategory('${cat}')" id="btn-${cat}" class="category-pill px-6 py-3 rounded-2xl border border-gray-100 bg-white font-black text-xs uppercase tracking-wider transition-all shadow-sm">${name}</button>`;
+            });
+            if(document.getElementById('btn-all')) document.getElementById('btn-all').classList.add('active');
+        }
+
+        document.getElementById('reg-form').onsubmit = (e) => {
+            e.preventDefault();
+            userData = {
+                name: document.getElementById('reg-name').value,
+                address: document.getElementById('reg-address').value,
+                ref: document.getElementById('reg-ref').value
+            };
+            localStorage.setItem('fastfood_user', JSON.stringify(userData));
+            showMenu();
+        };
+
+        function showMenu() {
+            document.getElementById('step-registration').classList.add('step-hidden');
+            document.getElementById('step-menu').classList.remove('step-hidden');
+            renderMenu('all');
+        }
+
+        function editUser() {
+            document.getElementById('step-menu').classList.add('step-hidden');
+            document.getElementById('step-registration').classList.remove('step-hidden');
+        }
+
+        function renderMenu(category) {
+            const grid = document.getElementById('menu-grid');
+            grid.innerHTML = '';
+            const filtered = category === 'all' ? menuData : menuData.filter(item => item.categoria === category);
+            
+            filtered.forEach((item) => {
+                const precio = parseFloat(item.precio.toString().replace(',', '.')) || 0;
+                const icon = categoryIcons[item.categoria.toLowerCase()] || categoryIcons.default;
+                
+                grid.innerHTML += `
+                    <div class="card-menu bg-white rounded-[2.5rem] p-6 shadow-sm border border-gray-100 flex items-center gap-5 transition-all active:scale-95 cursor-pointer" onclick="addToCart('${item.nombre.replace(/'/g, "\\'")}')">
+                        <div class="text-6xl icon-3d">${icon}</div>
+                        <div class="flex-1">
+                            <h3 class="font-black text-gray-900 text-lg leading-tight">${item.nombre}</h3>
+                            <p class="text-red-600 font-black text-xl">$${precio.toFixed(2)}</p>
+                        </div>
+                        <div class="bg-gray-100 text-gray-400 w-10 h-10 rounded-xl flex items-center justify-center">
+                            <i class="fas fa-plus text-sm"></i>
+                        </div>
+                    </div>
+                `;
+            });
+        }
+
+        function filterCategory(category) {
+            document.querySelectorAll('.category-pill').forEach(btn => btn.classList.remove('active'));
+            const btn = document.getElementById(`btn-${category}`);
+            if(btn) btn.classList.add('active');
+            renderMenu(category);
+        }
+
+        function addToCart(name) {
+            const product = menuData.find(p => p.nombre === name);
+            const ingredients = product.descripcion ? product.descripcion.split('-').map(i => ({ name: i.trim(), active: true })) : [];
+            
+            cart.push({ 
+                id: Date.now() + Math.random(),
+                nombre: product.nombre,
+                precio: parseFloat(product.precio.toString().replace(',', '.')),
+                ingredients: JSON.parse(JSON.stringify(ingredients))
+            });
+            
+            updateCartUI();
+            if (document.getElementById('cart-modal').classList.contains('hidden')) toggleCart();
+        }
+
+        function toggleIngredient(itemId, ingIndex) {
+            const item = cart.find(i => i.id === itemId);
+            if (item && item.ingredients[ingIndex]) {
+                item.ingredients[ingIndex].active = !item.ingredients[ingIndex].active;
+                updateCartUI();
+            }
+        }
+
+        function removeItem(id) {
+            cart = cart.filter(i => i.id !== id);
+            updateCartUI();
+        }
+
+        function updateCartUI() {
+            const container = document.getElementById('cart-items');
+            const footer = document.getElementById('cart-footer');
+            const float = document.getElementById('floating-bar');
+            container.innerHTML = '';
+            let total = 0;
+
+            if (cart.length === 0) {
+                container.innerHTML = `<div class="text-center py-20 text-gray-300 font-bold">Carrito vacío</div>`;
+                footer.classList.add('hidden');
+                float.classList.add('hidden');
+                document.getElementById('cart-count').innerText = "0";
+                return;
+            }
+
+            footer.classList.remove('hidden');
+            float.classList.remove('hidden');
+
+            cart.forEach(item => {
+                total += item.precio;
+                const ingList = item.ingredients.map((ing, idx) => `
+                    <button onclick="toggleIngredient(${item.id}, ${idx})" 
+                            class="ingredient-btn px-3 py-1.5 rounded-lg text-[9px] font-black uppercase tracking-wider ${ing.active ? 'bg-white text-gray-600' : 'removed'}">
+                        ${ing.name}
+                    </button>
+                `).join('');
+
+                container.innerHTML += `
+                    <div class="bg-gray-50/50 rounded-[2rem] p-5 border border-gray-100">
+                        <div class="flex justify-between items-start mb-3">
+                            <div>
+                                <h4 class="font-black text-gray-900 leading-tight">${item.nombre}</h4>
+                                <p class="text-red-600 font-black">$${item.precio.toFixed(2)}</p>
+                            </div>
+                            <button onclick="removeItem(${item.id})" class="text-gray-300 hover:text-red-500"><i class="fas fa-trash"></i></button>
+                        </div>
+                        <div class="flex flex-wrap gap-2">${ingList}</div>
+                    </div>
+                `;
+            });
+
+            document.getElementById('cart-count').innerText = cart.length;
+            document.getElementById('cart-total-final').innerText = `$${total.toFixed(2)}`;
+            document.getElementById('floating-total').innerText = `$${total.toFixed(2)}`;
+        }
+
+        function toggleCart() { document.getElementById('cart-modal').classList.toggle('hidden'); }
+
+        function sendWhatsApp() {
+            const btn = document.getElementById('btn-send-whatsapp');
+            btn.innerHTML = '<i class="fas fa-circle-notch fa-spin"></i> Enviando...';
+            btn.disabled = true;
+
+            let text = `*🚀 NUEVO PEDIDO - ${APP_CONFIG.businessName.toUpperCase()}*\n\n`;
+            text += `👤 *Cliente:* ${userData.name}\n`;
+            text += `📍 *Dirección:* ${userData.address}\n`;
+            text += `🏁 *Ref:* ${userData.ref}\n`;
+            text += `--------------------------\n\n`;
+            
+            let total = 0;
+            cart.forEach(item => {
+                text += `✅ *1x ${item.nombre.toUpperCase()}*\n`;
+                const sin = item.ingredients.filter(i => !i.active).map(i => i.name);
+                if(sin.length > 0) text += `   🚫 _SIN: ${sin.join(', ')}_\n`;
+                text += `   *Subtotal: $${item.precio.toFixed(2)}*\n\n`;
+                total += item.precio;
+            });
+            
+            text += `--------------------------\n`;
+            text += `💰 *TOTAL A PAGAR: $${total.toFixed(2)}*`;
+            
+            // Redirección robusta
+            const waUrl = `https://api.whatsapp.com/send?phone=${APP_CONFIG.whatsappNumber}&text=${encodeURIComponent(text)}`;
+            
+            setTimeout(() => {
+                window.location.href = waUrl;
+                setTimeout(() => {
+                    btn.innerHTML = '<i class="fab fa-whatsapp text-2xl"></i> Enviar a WhatsApp';
+                    btn.disabled = false;
+                }, 1500);
+            }, 300);
+        }
+    </script>
+</body>
+</html>
+
